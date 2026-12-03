@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
 const assert = require('assert');
-const { sanitize } = require('../src/sanitize');
+const { sanitize, allowedTagsForField } = require('../src/sanitize');
 const { isWysiwygTextField, collectDirtyWysiwyg, collectItemTypeIds } = require('../src/fields');
 
 const tests = [];
@@ -133,6 +133,25 @@ test('collectItemTypeIds finds block models in both value formats', () => {
   }, [PAGE]);
 
   assert.deepStrictEqual([...new Set(ids)].sort(), [BLOCK, 'block-2', PAGE].sort());
+});
+
+test('passes each field to the sanitizer so toolbar restrictions apply per field', () => {
+  const withToolbar = (apiKey, toolbar) => {
+    const f = field(PAGE, apiKey, 'text', 'wysiwyg');
+    f.attributes.appearance.parameters = { toolbar };
+    return f;
+  };
+  const toolbarFields = [
+    withToolbar('heading', ['bold']),
+    withToolbar('body', ['format', 'bold', 'show_source']),
+  ];
+  const params = { restrictToToolbar: true };
+  const sanitizeFn = (html, f) => sanitize(html, { allowedTags: allowedTagsForField(f, params) });
+  const pasted = '<h1><b>Title</b></h1>';
+
+  const dirty = collectDirtyWysiwyg({ heading: pasted, body: pasted }, PAGE, toolbarFields, sanitizeFn);
+
+  assert.deepStrictEqual(dirty, [{ path: 'heading', clean: '<b>Title</b>' }]);
 });
 
 let passed = 0;

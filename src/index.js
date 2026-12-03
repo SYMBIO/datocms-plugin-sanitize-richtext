@@ -1,8 +1,10 @@
 import { connect } from 'datocms-plugin-sdk';
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef } from 'react';
-import { sanitize } from './sanitize';
+import { sanitize, allowedTagsForField } from './sanitize';
 import { isWysiwygTextField, collectDirtyWysiwyg, collectItemTypeIds } from './fields';
+// eslint-disable-next-line no-unused-vars -- only referenced from JSX
+import ConfigScreen from './ConfigScreen';
 
 /* ─── Cross-iframe coordination keys ────────────────────────────────────── */
 
@@ -25,6 +27,15 @@ function getFormValue(formValues, fieldPath) {
     (obj, key) => (obj != null ? obj[key] : undefined),
     formValues,
   );
+}
+
+function pluginParameters(ctx) {
+  return (ctx && ctx.plugin && ctx.plugin.attributes && ctx.plugin.attributes.parameters) || {};
+}
+
+// The field addon and beforeSave must agree on the result, or saves stay blocked.
+function sanitizeForField(html, field, parameters) {
+  return sanitize(html, { allowedTags: allowedTagsForField(field, parameters) });
 }
 
 function ssGet(key) {
@@ -85,7 +96,10 @@ function SanitizeAddon({ ctx }) {
   useEffect(() => {
     if (ssGet(SK_AUTOSAVE) === '1') {
       autoSaveRef.current = true;
-      if (typeof fieldValue === 'string' && sanitize(fieldValue) === fieldValue) {
+      if (
+        typeof fieldValue === 'string'
+        && sanitizeForField(fieldValue, ctx.field, pluginParameters(ctx)) === fieldValue
+      ) {
         scheduleAutoSave();
       }
     }
@@ -97,7 +111,9 @@ function SanitizeAddon({ ctx }) {
         if (data.type === 'save-blocked') {
           autoSaveRef.current = true;
           const cur = getFormValue(ctxRef.current.formValues, ctxRef.current.fieldPath);
-          if (typeof cur === 'string' && sanitize(cur) === cur) {
+          const { field } = ctxRef.current;
+          const params = pluginParameters(ctxRef.current);
+          if (typeof cur === 'string' && sanitizeForField(cur, field, params) === cur) {
             scheduleAutoSave();
           }
         }
@@ -118,7 +134,11 @@ function SanitizeAddon({ ctx }) {
       return;
     }
 
-    const clean = sanitize(fieldValue);
+    const clean = sanitizeForField(
+      fieldValue,
+      ctxRef.current.field,
+      pluginParameters(ctxRef.current),
+    );
 
     if (clean !== fieldValue) {
       lastCleanRef.current = clean;
@@ -139,9 +159,7 @@ function SanitizeAddon({ ctx }) {
 
 let reactRoot = null;
 
-function renderExtension(id, ctx) {
-  ctx.startAutoResizer();
-
+function renderInRoot(element) {
   if (!reactRoot) {
     let container = document.getElementById('root');
     if (!container) {
@@ -153,7 +171,17 @@ function renderExtension(id, ctx) {
     reactRoot = createRoot(container);
   }
 
-  reactRoot.render(<SanitizeAddon ctx={ctx} />);
+  reactRoot.render(element);
+}
+
+function renderExtension(id, ctx) {
+  ctx.startAutoResizer();
+  renderInRoot(<SanitizeAddon ctx={ctx} />);
+}
+
+function renderConfig(ctx) {
+  ctx.startAutoResizer();
+  renderInRoot(<ConfigScreen ctx={ctx} />);
 }
 
 /* ─── Before-save sanitization ───────────────────────────────────────────── */
@@ -201,7 +229,13 @@ async function beforeSave(payload, ctx) {
     }
   }
 
-  const dirty = collectDirtyWysiwyg(formValues, itemTypeId, fieldsById, sanitize);
+  const parameters = pluginParameters(ctx);
+  const dirty = collectDirtyWysiwyg(
+    formValues,
+    itemTypeId,
+    fieldsById,
+    (html, field) => sanitizeForField(html, field, parameters),
+  );
 
   if (dirty.length === 0) return true;
 
@@ -253,6 +287,8 @@ connect({
   },
 
   renderFieldExtension: renderExtension,
+
+  renderConfigScreen: renderConfig,
 
   onBeforeItemUpsert: beforeSave,
 });

@@ -42,17 +42,17 @@ const BLOCK_META_KEYS = {
   attributes: true,
 };
 
-function collectDirtyStrings(path, value, sanitizeFn, dirty) {
+function collectDirtyStrings(path, value, sanitizeFn, dirty, field) {
   if (typeof value === 'string') {
     if (!/<[a-zA-Z]/.test(value)) return;
-    const clean = sanitizeFn(value);
+    const clean = sanitizeFn(value, field);
     if (clean !== value) dirty.push({ path, clean });
     return;
   }
 
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     Object.entries(value).forEach(([locale, nested]) => {
-      collectDirtyStrings(`${path}.${locale}`, nested, sanitizeFn, dirty);
+      collectDirtyStrings(`${path}.${locale}`, nested, sanitizeFn, dirty, field);
     });
   }
 }
@@ -70,7 +70,7 @@ function walkItem(values, itemTypeId, pathPrefix, fields, sanitizeFn, dirty) {
     const fieldType = field.attributes.field_type;
 
     if (isWysiwygTextField(field)) {
-      collectDirtyStrings(path, value, sanitizeFn, dirty);
+      collectDirtyStrings(path, value, sanitizeFn, dirty, field);
       return;
     }
 
@@ -169,6 +169,7 @@ function walkSlateNode(path, node, fields, sanitizeFn, dirty) {
   }
 }
 
+// sanitizeFn receives (html, field) so it can apply per-field rules.
 function collectDirtyWysiwyg(formValues, itemTypeId, fields, sanitizeFn) {
   const dirty = [];
   walkItem(formValues, itemTypeId, '', fields, sanitizeFn, dirty);

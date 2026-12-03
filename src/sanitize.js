@@ -32,15 +32,64 @@ function stripMsOfficeArtifacts(html) {
     .replace(/\sclass='Mso[^']*'/gi, '');
 }
 
-function sanitize(text) {
+const DEFAULT_ALLOWED_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'p', 'a', 'ul',
+  'ol', 'li', 'b', 'i', 'strong', 'em', 'strike', 'br', 'table', 'thead', 'caption', 'tbody',
+  'tfoot', 'tr', 'th', 'td', 'iframe', 'img', 'button'];
+
+// Tags each DatoCMS HTML editor toolbar button can produce.
+const TOOLBAR_TAGS = {
+  format: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+  bold: ['b', 'strong'],
+  italic: ['i', 'em'],
+  strikethrough: ['strike'],
+  ordered_list: ['ol', 'li'],
+  unordered_list: ['ul', 'li'],
+  quote: ['blockquote'],
+  table: ['table', 'thead', 'caption', 'tbody', 'tfoot', 'tr', 'th', 'td'],
+  link: ['a'],
+  image: ['img'],
+};
+
+const DEFAULT_ALWAYS_ALLOWED_TAGS = ['br', 'iframe'];
+
+function parseTagList(value) {
+  if (Array.isArray(value)) return value.map((tag) => String(tag).trim().toLowerCase());
+  if (typeof value !== 'string') return null;
+  return value.split(/[\s,]+/).map((tag) => tag.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Returns the tags a WYSIWYG field may keep when the plugin's
+ * `restrictToToolbar` parameter is on, or `null` to keep the default list.
+ */
+function allowedTagsForField(field, parameters) {
+  if (!parameters || parameters.restrictToToolbar !== true) return null;
+
+  const appearance = field && field.attributes && field.attributes.appearance;
+  const toolbar = appearance && appearance.parameters && appearance.parameters.toolbar;
+  // With "show source" an editor can type any markup, so the toolbar is no limit.
+  if (!Array.isArray(toolbar) || toolbar.includes('show_source')) return null;
+
+  const alwaysAllowed = parseTagList(parameters.alwaysAllowedTags)
+    || DEFAULT_ALWAYS_ALLOWED_TAGS;
+  // The editor wraps every line in <p>; stripping it would never settle.
+  const wanted = new Set(['p', ...alwaysAllowed]);
+  toolbar.forEach((button) => (TOOLBAR_TAGS[button] || []).forEach((tag) => wanted.add(tag)));
+
+  // Never widen the default list, whatever the configuration says.
+  return DEFAULT_ALLOWED_TAGS.filter((tag) => wanted.has(tag));
+}
+
+function sanitize(text, options) {
   if (!text) return text;
 
   const preCleaned = stripMsOfficeArtifacts(text);
+  const allowedTags = (options && Array.isArray(options.allowedTags))
+    ? options.allowedTags
+    : DEFAULT_ALLOWED_TAGS;
 
   const result = sanitizeHtml(preCleaned, {
-    allowedTags: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'p', 'a', 'ul', 'ol', 'li',
-      'b', 'i', 'strong', 'em', 'strike', 'br', 'table', 'thead', 'caption', 'tbody', 'tfoot',
-      'tr', 'th', 'td', 'iframe', 'img', 'button'],
+    allowedTags,
     allowedAttributes: {
       a: ['href', 'name', 'target', 'rel', 'title'],
       iframe: ['src', 'width', 'height', 'data-name'],
@@ -69,4 +118,10 @@ function sanitize(text) {
     .replace(/ +(<\/(?:p|h[1-6]|li|td|th|blockquote)>)/gi, '$1');
 }
 
-module.exports = { sanitize, stripMsOfficeArtifacts };
+module.exports = {
+  sanitize,
+  stripMsOfficeArtifacts,
+  allowedTagsForField,
+  DEFAULT_ALLOWED_TAGS,
+  DEFAULT_ALWAYS_ALLOWED_TAGS,
+};
