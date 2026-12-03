@@ -4,7 +4,11 @@ Remove styles copied from MS Word and others
 
 ## Configuration
 
-No configuration needed.
+No configuration is needed: by default every HTML editor field keeps the same set of tags.
+
+Optionally, the plugin settings screen can limit each field to the tags its HTML editor toolbar can produce. With **Only keep the tags each field's HTML editor toolbar can produce** turned on, a field whose toolbar only has "Bold" drops pasted headings, lists and tables but keeps their text. Fields whose toolbar includes "Show source" are not restricted, because editors can type any markup there.
+
+**Tags always kept** (default `br, iframe`) lists tags kept in every restricted field, for markup the toolbar cannot insert. Paragraphs are always kept, and this list can only pick from the tags the plugin already allows.
 
 ## Development
 

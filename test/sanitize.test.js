@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
 const assert = require('assert');
-const { sanitize, stripMsOfficeArtifacts } = require('../src/sanitize');
+const { sanitize, stripMsOfficeArtifacts, allowedTagsForField } = require('../src/sanitize');
 
 const tests = [];
 function test(name, fn) {
@@ -146,6 +146,87 @@ test('is idempotent (sanitize(sanitize(x)) === sanitize(x))', () => {
   const once = sanitize(SCREENSHOT_INPUT);
   const twice = sanitize(once);
   assert.strictEqual(twice, once);
+});
+
+// ---------------------------------------------------------------------------
+// Optional restriction to the tags of each field's HTML editor toolbar (#10)
+// ---------------------------------------------------------------------------
+function wysiwygField(toolbar) {
+  return {
+    attributes: {
+      field_type: 'text',
+      appearance: { editor: 'wysiwyg', parameters: toolbar ? { toolbar } : {} },
+    },
+  };
+}
+
+const RESTRICT = { restrictToToolbar: true };
+
+function sanitizeFor(html, toolbar, parameters = RESTRICT) {
+  return sanitize(html, { allowedTags: allowedTagsForField(wysiwygField(toolbar), parameters) });
+}
+
+test('drops a pasted <h1> from a bold-only field when the restriction is on', () => {
+  const out = sanitizeFor('<h1><b>Pasted heading</b></h1><p>Body</p>', ['bold']);
+  assert.strictEqual(out, '<b>Pasted heading</b><p>Body</p>');
+});
+
+test('restriction is off unless the plugin parameter is exactly true', () => {
+  const field = wysiwygField(['bold']);
+  assert.strictEqual(allowedTagsForField(field, undefined), null);
+  assert.strictEqual(allowedTagsForField(field, {}), null);
+  assert.strictEqual(allowedTagsForField(field, { restrictToToolbar: false }), null);
+  assert.strictEqual(allowedTagsForField(field, { restrictToToolbar: 'true' }), null);
+  assert.strictEqual(
+    sanitize('<h1><b>x</b></h1>', { allowedTags: allowedTagsForField(field, {}) }),
+    '<h1><b>x</b></h1>',
+  );
+});
+
+test('does not restrict fields whose toolbar has "show source" or no toolbar at all', () => {
+  assert.strictEqual(allowedTagsForField(wysiwygField(['bold', 'show_source']), RESTRICT), null);
+  assert.strictEqual(allowedTagsForField(wysiwygField(undefined), RESTRICT), null);
+  assert.strictEqual(allowedTagsForField(undefined, RESTRICT), null);
+});
+
+test('maps toolbar buttons to the tags they produce', () => {
+  const tags = allowedTagsForField(wysiwygField(['format', 'unordered_list', 'link']), RESTRICT);
+  ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'li', 'a', 'p', 'br', 'iframe'].forEach((tag) => {
+    assert.ok(tags.includes(tag), `${tag} should be allowed: ${tags}`);
+  });
+  ['ol', 'b', 'strong', 'table', 'img', 'blockquote', 'button'].forEach((tag) => {
+    assert.ok(!tags.includes(tag), `${tag} should not be allowed: ${tags}`);
+  });
+});
+
+test('keeps link attributes when the toolbar has a link button', () => {
+  const out = sanitizeFor('<p><a href="https://example.com" title="T">x</a></p>', ['link']);
+  assert.strictEqual(out, '<p><a href="https://example.com" title="T">x</a></p>');
+});
+
+test('keeps the text of a pasted table when the toolbar has no table button', () => {
+  const out = sanitizeFor('<table><tbody><tr><td>cell</td></tr></tbody></table>', ['bold']);
+  assert.strictEqual(out, 'cell');
+});
+
+test('always keeps paragraphs, even when the always-kept list is emptied', () => {
+  const params = { restrictToToolbar: true, alwaysAllowedTags: '' };
+  assert.deepStrictEqual(allowedTagsForField(wysiwygField(['bold']), params), ['p', 'b', 'strong']);
+  assert.strictEqual(sanitizeFor('<p>a<br>b</p>', ['bold'], params), '<p>ab</p>');
+});
+
+test('the always-kept list cannot widen what the plugin allows', () => {
+  const params = { restrictToToolbar: true, alwaysAllowedTags: 'script, span,BUTTON' };
+  const tags = allowedTagsForField(wysiwygField([]), params);
+  assert.deepStrictEqual(tags, ['p', 'button']);
+  const out = sanitizeFor('<p><span>a</span><script>x()</script><button>b</button></p>', [], params);
+  assert.strictEqual(out, '<p>a<button>b</button></p>');
+});
+
+test('restricted output is idempotent', () => {
+  const once = sanitizeFor(SCREENSHOT_INPUT.replace('<p>', '<h2>').replace('</p>', '</h2>'), ['italic']);
+  assert.strictEqual(sanitizeFor(once, ['italic']), once);
+  assert.ok(!/<h2|<b>/.test(once), `heading/bold should be gone:\n${once}`);
 });
 
 // ---------------------------------------------------------------------------
